@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beep Nav — free map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #2563eb;
+    --accent-2: #1d4ed8;
+    --good: #16a34a;
+    --warn: #dc2626;
+    --shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+    --radius: 14px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    color: var(--ink);
+    background: #eef2f7;
+  }
+  #map { position: absolute; inset: 0; }
+
+  /* ---- Side sheet (desktop) / bottom sheet (mobile) ---- */
+  .sheet {
+    position: absolute;
+    z-index: 500;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    overflow-y: auto;
+  }
+  @media (min-width: 720px) {
+    .sheet {
+      top: 16px; left: 16px; bottom: 16px;
+      width: 360px;
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+  }
+  @media (max-width: 719px) {
+    .sheet {
+      left: 0; right: 0; bottom: 0;
+      max-height: 65vh;
+      border-radius: 18px 18px 0 0;
+      padding: 14px 16px 18px;
+    }
+    .sheet::before {
+      content: "";
+      display: block;
+      width: 38px; height: 4px;
+      background: #cbd5e1;
+      border-radius: 2px;
+      margin: 0 auto 10px;
+    }
+  }
+
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 4px;
+  }
+  .brand .logo {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, #60a5fa, #2563eb);
+    display: flex; align-items: center; justify-content: center;
+    color: white; font-weight: 700;
+  }
+  .brand h1 { margin: 0; font-size: 18px; }
+  .brand small { display: block; color: var(--muted); font-size: 12px; }
+
+  .field-group {
+    margin-top: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fafbff;
+    position: relative;
+  }
+  .field {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+  }
+  .field:last-child { border-bottom: 0; }
+  .field .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .field .dot.from { background: #16a34a; box-shadow: 0 0 0 3px #d1fae5; }
+  .field .dot.to   { background: #dc2626; box-shadow: 0 0 0 3px #fee2e2; }
+  .field input {
+    flex: 1;
+    border: 0; outline: 0; background: transparent;
+    font-size: 15px; padding: 4px 0;
+    color: var(--ink);
+  }
+  .field input::placeholder { color: #94a3b8; }
+  .field button.icon {
+    border: 0; background: transparent;
+    color: var(--accent); cursor: pointer;
+    width: 32px; height: 32px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  .field button.icon:hover { background: #eff6ff; }
+
+  .suggestions {
+    position: absolute;
+    left: 8px; right: 8px;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    max-height: 220px;
+    overflow-y: auto;
+    z-index: 10;
+    display: none;
+  }
+  .suggestions .item {
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .suggestions .item:last-child { border-bottom: 0; }
+  .suggestions .item:hover { background: #f1f5f9; }
+  .suggestions .item .sub { color: var(--muted); font-size: 12px; }
+
+  .slider-row {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fafbff;
+  }
+  .slider-row .row {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; color: var(--muted); margin-bottom: 6px;
+  }
+  .slider-row .row b { color: var(--ink); font-size: 14px; }
+  .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+  .actions { margin-top: 14px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+  button.btn {
+    border: 1px solid var(--line);
+    background: white;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--ink);
+    transition: transform 0.05s ease, background 0.15s ease;
+  }
+  button.btn:hover { background: #f8fafc; }
+  button.btn:active { transform: scale(0.98); }
+  button.btn.primary {
+    background: var(--accent); color: white; border-color: var(--accent);
+  }
+  button.btn.primary:hover { background: var(--accent-2); }
+  button.btn.danger { background: var(--warn); color: white; border-color: var(--warn); }
+  button.btn:disabled { background: #e2e8f0; color: #94a3b8; border-color: #e2e8f0; cursor: not-allowed; }
+  .actions .full { grid-column: 1 / -1; }
+
+  .summary {
+    margin-top: 14px;
+    display: grid; grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    background: #f1f5f9;
+    border-radius: var(--radius);
+    padding: 10px;
+  }
+  .summary .cell { text-align: center; }
+  .summary .cell .v { font-size: 16px; font-weight: 700; }
+  .summary .cell .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+  .status {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--muted);
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #f8fafc;
+    min-height: 18px;
+  }
+  .status.err { background: #fef2f2; color: #b91c1c; }
+  .status.ok { background: #f0fdf4; color: #166534; }
+
+  .footer { margin-top: 10px; font-size: 11px; color: var(--muted); text-align: center; }
+  .footer a { color: var(--muted); }
+
+  /* ---- Banner (next turn) ---- */
+  .banner {
+    position: absolute;
+    top: 16px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 600;
+    background: rgba(15, 23, 42, 0.95);
+    color: white;
+    border-radius: 14px;
+    padding: 12px 16px;
+    display: flex; align-items: center; gap: 14px;
+    min-width: 240px; max-width: 90vw;
+    box-shadow: var(--shadow);
+  }
+  @media (min-width: 720px) {
+    .sheet ~ .banner { left: calc(50% + 200px); }
+  }
+  .banner.alert {
+    background: var(--warn);
+    animation: pulse 0.6s ease-out;
+  }
+  @keyframes pulse {
+    0% { transform: translateX(-50%) scale(1); }
+    50% { transform: translateX(-50%) scale(1.05); }
+    100% { transform: translateX(-50%) scale(1); }
+  }
+  .banner .arr {
+    font-size: 28px; line-height: 1;
+    width: 40px; height: 40px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.15);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .banner .text { font-size: 14px; font-weight: 600; line-height: 1.2; }
+  .banner .dist { font-size: 12px; opacity: 0.85; margin-top: 3px; }
+
+  /* ---- Floating "recenter" button ---- */
+  .fab {
+    position: absolute;
+    right: 16px; bottom: 16px;
+    z-index: 500;
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    background: white;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+    color: var(--accent);
+  }
+  @media (max-width: 719px) {
+    .fab { bottom: calc(65vh + 16px); }
+  }
+
+  /* spinner */
+  .spinner {
+    display: inline-block;
+    width: 12px; height: 12px;
+    border: 2px solid #cbd5e1;
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<button id="recenter" class="fab" title="Recenter">⌖</button>
+
+<div id="banner" class="banner" hidden>
+  <div class="arr" id="banArr">↱</div>
+  <div>
+    <div class="text" id="banText">Next turn</div>
+    <div class="dist" id="banDist"></div>
+  </div>
+</div>
+
+<aside class="sheet">
+  <div class="brand">
+    <div class="logo">B</div>
+    <div>
+      <h1>Beep Nav</h1>
+      <small>Free routing · single beep before each turn</small>
+    </div>
+  </div>
+
+  <div class="field-group">
+    <div class="field">
+      <div class="dot from"></div>
+      <input id="from" type="text" placeholder="From — your location" autocomplete="off" />
+      <button id="useLocation" class="icon" title="Use current location">📍</button>
+    </div>
+    <div class="field">
+      <div class="dot to"></div>
+      <input id="to" type="text" placeholder="To — search destination" autocomplete="off" />
+      <button id="swapBtn" class="icon" title="Swap">⇅</button>
+    </div>
+    <div id="suggestions" class="suggestions"></div>
+  </div>
+
+  <div class="slider-row">
+    <div class="row">
+      <span>Alert when within</span>
+      <b><span id="trigOut">200</span> m of turn</b>
+    </div>
+    <input id="trigger" type="range" min="50" max="500" step="10" value="200" />
+    <div class="row" style="margin-top:10px">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)">
+        <input type="checkbox" id="beepOn" checked /> Beep
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)">
+        <input type="checkbox" id="voiceOn" checked /> Voice
+      </label>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="planBtn" class="btn primary full">Get directions</button>
+    <button id="startBtn" class="btn" disabled>▶ Start nav</button>
+    <button id="testBeep" class="btn">🔔 Test beep</button>
+    <button id="testVoice" class="btn full">🔊 Test voice</button>
+    <button id="stopBtn" class="btn danger full" hidden>■ Stop nav</button>
+  </div>
+
+  <div id="summary" class="summary" hidden>
+    <div class="cell"><div class="v" id="sumDist">–</div><div class="l">distance</div></div>
+    <div class="cell"><div class="v" id="sumDur">–</div><div class="l">time</div></div>
+    <div class="cell"><div class="v" id="sumTurns">–</div><div class="l">turns</div></div>
+  </div>
+
+  <div id="status" class="status">Type a destination, or tap two points on the map.</div>
+
+  <div class="footer">
+    Map © <a href="https://openstreetmap.org" target="_blank">OpenStreetMap</a> ·
+    Routing © <a href="https://project-osrm.org" target="_blank">OSRM</a>
+  </div>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  // --- DOM ---
+  const $ = (id) => document.getElementById(id);
+  const fromInput = $('from'), toInput = $('to');
+  const planBtn = $('planBtn'), startBtn = $('startBtn'), stopBtn = $('stopBtn');
+  const testBeep = $('testBeep'), testVoice = $('testVoice');
+  const beepOn = $('beepOn'), voiceOn = $('voiceOn');
+  const useLocation = $('useLocation'), swapBtn = $('swapBtn');
+  const recenterBtn = $('recenter');
+  const triggerInput = $('trigger'), trigOut = $('trigOut');
+  const sumDist = $('sumDist'), sumDur = $('sumDur'), sumTurns = $('sumTurns'), summary = $('summary');
+  const statusEl = $('status');
+  const banner = $('banner'), banArr = $('banArr'), banText = $('banText'), banDist = $('banDist');
+  const suggestions = $('suggestions');
+
+  // --- State ---
+  let map;
+  let userMarker = null, fromMarker = null, toMarker = null;
+  let routeLayer = null, turnsLayer = null;
+  let routeSteps = [];
+  let beepedSet = new Set();
+  let watchId = null;
+  let pickMode = null; // null | 'from' | 'to'
+  let lastFrom = null, lastTo = null; // [lng, lat]
+  let activeSuggField = null;
+
+  // --- Map setup (Leaflet + OSM tiles) ---
+  map = L.map('map', { zoomControl: false }).setView([20.5937, 78.9629], 5); // India default
+  L.control.zoom({ position: 'topright' }).addTo(map);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap contributors',
+  }).addTo(map);
+
+  // Tap-to-set: first click → from, second click → to
+  let mapClicks = [];
+  map.on('click', async (e) => {
+    const ll = [e.latlng.lng, e.latlng.lat];
+    if (mapClicks.length >= 2) mapClicks = [];
+    mapClicks.push(ll);
+    if (mapClicks.length === 1) {
+      lastFrom = ll;
+      fromInput.value = `${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}`;
+      placeFromMarker(ll);
+      setStatus('Origin pinned. Click another point or type a destination.');
+    } else {
+      lastTo = ll;
+      toInput.value = `${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}`;
+      placeToMarker(ll);
+      setStatus('Destination pinned. Click "Get directions".');
+    }
+  });
+
+  // --- Status helpers ---
+  function setStatus(msg, kind = '') {
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+    statusEl.innerHTML = msg;
+  }
+  function setLoading(msg) { setStatus(`<span class="spinner"></span>${msg}`); }
+
+  // --- Markers ---
+  function placeFromMarker(lngLat) {
+    if (fromMarker) fromMarker.remove();
+    fromMarker = L.circleMarker([lngLat[1], lngLat[0]], {
+      radius: 9, color: '#16a34a', fillColor: '#16a34a', fillOpacity: 1, weight: 3,
+    }).addTo(map).bindTooltip('Start', { permanent: false });
+  }
+  function placeToMarker(lngLat) {
+    if (toMarker) toMarker.remove();
+    toMarker = L.marker([lngLat[1], lngLat[0]]).addTo(map).bindTooltip('Destination');
+  }
+
+  // --- Geocoding ---
+  // Primary: Photon (https://photon.komoot.io) — designed for type-ahead, supports
+  // proximity bias by lat/lon. Fallback: Nominatim. Both are free, no key.
+  let geocodeTimer = null;
+  let lastUserFix = null; // [lng, lat] from GPS, used for proximity bias
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g,
+      c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function formatPhoton(f) {
+    const p = f.properties || {};
+    const main = p.name || p.street || p.city || p.country || 'Unnamed place';
+    const subParts = [];
+    if (p.housenumber && p.street && p.street !== main) subParts.push(`${p.housenumber} ${p.street}`);
+    else if (p.street && p.street !== main) subParts.push(p.street);
+    const place = p.city || p.town || p.village || p.county;
+    if (place && place !== main) subParts.push(place);
+    if (p.state && p.state !== main && p.state !== place) subParts.push(p.state);
+    if (p.country && p.country !== main) subParts.push(p.country);
+    return {
+      main,
+      sub: subParts.join(', '),
+      lon: f.geometry.coordinates[0],
+      lat: f.geometry.coordinates[1],
+      kind: p.osm_value || p.type || '',
+    };
+  }
+
+  function biasPoint() {
+    // Prefer the user's actual GPS fix; otherwise use the visible map center.
+    if (lastUserFix) return lastUserFix;
+    const c = map.getCenter();
+    return [c.lng, c.lat];
+  }
+
+  async function geocodeSearch(query) {
+    if (!query || query.length < 2) return [];
+    const [lon, lat] = biasPoint();
+    const lang = (navigator.language || 'en').slice(0, 2);
+    const photonLang = ['en','de','fr','it'].includes(lang) ? lang : 'en';
+
+    // 1) Photon
+    try {
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=8&lang=${photonLang}&lat=${lat}&lon=${lon}`;
+      const r = await fetch(url);
+      if (r.ok) {
+        const j = await r.json();
+        if (j.features && j.features.length) {
+          return j.features
+            .map(formatPhoton)
+            .filter(x => isFinite(x.lon) && isFinite(x.lat));
+        }
+      }
+    } catch (e) { /* fall through */ }
+
+    // 2) Nominatim fallback (with viewbox bias around the bias point)
+    const dx = 1.5, dy = 1.5; // ~150 km box for bias
+    const viewbox = `${lon-dx},${lat+dy},${lon+dx},${lat-dy}`;
+    const url2 = `https://nominatim.openstreetmap.org/search?format=json&limit=8&addressdetails=1&dedupe=1&viewbox=${viewbox}&q=${encodeURIComponent(query)}`;
+    const r2 = await fetch(url2, { headers: { 'Accept-Language': navigator.language || 'en' } });
+    if (!r2.ok) throw new Error('Geocoding failed (' + r2.status + ')');
+    const items = await r2.json();
+    return items.map(it => ({
+      main: it.display_name.split(',')[0],
+      sub: it.display_name.split(',').slice(1).join(',').trim(),
+      lon: parseFloat(it.lon),
+      lat: parseFloat(it.lat),
+      kind: it.type || it.class || '',
+    }));
+  }
+
+  function showSuggestions(items, anchorField) {
+    activeSuggField = anchorField;
+    if (!items.length) { suggestions.style.display = 'none'; return; }
+    suggestions.innerHTML = items.map((it, i) => `
+      <div class="item" data-i="${i}">
+        <div>${escapeHtml(it.main)}${it.kind ? ` <span style="font-size:11px;color:#94a3b8">· ${escapeHtml(it.kind)}</span>` : ''}</div>
+        ${it.sub ? `<div class="sub">${escapeHtml(it.sub)}</div>` : ''}
+      </div>`).join('');
+    suggestions.style.display = 'block';
+    const target = anchorField === 'from' ? fromInput : toInput;
+    const fieldRow = target.closest('.field');
+    suggestions.style.top = (fieldRow.offsetTop + fieldRow.offsetHeight + 4) + 'px';
+    suggestions._items = items;
+  }
+  function hideSuggestions() { suggestions.style.display = 'none'; }
+  suggestions.addEventListener('mousedown', (e) => {
+    const el = e.target.closest('.item');
+    if (!el) return;
+    const items = suggestions._items || [];
+    const it = items[+el.dataset.i];
+    if (!it) return;
+    const ll = [it.lon, it.lat];
+    const display = it.sub ? `${it.main}, ${it.sub}` : it.main;
+    if (activeSuggField === 'from') {
+      lastFrom = ll; fromInput.value = display; placeFromMarker(ll);
+    } else {
+      lastTo = ll; toInput.value = display; placeToMarker(ll);
+    }
+    hideSuggestions();
+  });
+
+  function showSuggestionMessage(html, anchorField) {
+    activeSuggField = anchorField;
+    suggestions.innerHTML = `<div class="item" style="cursor:default;color:#64748b">${html}</div>`;
+    suggestions.style.display = 'block';
+    const target = anchorField === 'from' ? fromInput : toInput;
+    const fieldRow = target.closest('.field');
+    suggestions.style.top = (fieldRow.offsetTop + fieldRow.offsetHeight + 4) + 'px';
+    suggestions._items = [];
+  }
+
+  function bindSuggestField(input, key) {
+    input.addEventListener('input', () => {
+      clearTimeout(geocodeTimer);
+      // user is editing — invalidate any previously resolved coord for this field
+      if (key === 'from') lastFrom = null;
+      else lastTo = null;
+
+      const q = input.value.trim();
+      if (q.length < 3) { hideSuggestions(); return; }
+      showSuggestionMessage('<span class="spinner"></span>Searching…', key);
+      geocodeTimer = setTimeout(async () => {
+        try {
+          const items = await geocodeSearch(q);
+          if (!items.length) { showSuggestionMessage('No matches. Try a more specific query.', key); return; }
+          showSuggestions(items, key);
+        } catch (e) {
+          showSuggestionMessage(`⚠ Search failed: ${e.message}<br><span style="font-size:11px">If you're on a corporate network, photon.komoot.io / nominatim.openstreetmap.org may be blocked.</span>`, key);
+        }
+      }, 350);
+    });
+    input.addEventListener('blur', () => setTimeout(hideSuggestions, 200));
+  }
+  bindSuggestField(fromInput, 'from');
+  bindSuggestField(toInput, 'to');
+
+  // --- Use current location ---
+  useLocation.addEventListener('click', async () => {
+    if (!navigator.geolocation) return setStatus('Geolocation not supported on this browser.', 'err');
+    setLoading('Getting your location…');
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const ll = [p.coords.longitude, p.coords.latitude];
+        lastFrom = ll;
+        lastUserFix = ll; // remember for proximity-biased search
+        fromInput.value = `My location (${ll[1].toFixed(4)}, ${ll[0].toFixed(4)})`;
+        placeFromMarker(ll);
+        map.setView([ll[1], ll[0]], 14);
+        setStatus('Origin set to your current location. Search results will now be biased nearby.', 'ok');
+      },
+      (e) => setStatus(`Location error: ${e.message}`, 'err'),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  });
+
+  // Quietly try to get a coarse fix on load so the very first search can already be biased.
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      (p) => { lastUserFix = [p.coords.longitude, p.coords.latitude]; },
+      () => {},
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+    );
+  }
+
+  swapBtn.addEventListener('click', () => {
+    [fromInput.value, toInput.value] = [toInput.value, fromInput.value];
+    [lastFrom, lastTo] = [lastTo, lastFrom];
+    if (lastFrom) placeFromMarker(lastFrom);
+    if (lastTo) placeToMarker(lastTo);
+  });
+
+  // --- Trigger slider ---
+  triggerInput.addEventListener('input', () => { trigOut.textContent = triggerInput.value; });
+
+  // --- Routing (OSRM public demo) ---
+  async function planRoute() {
+    try {
+      // Resolve from
+      let from = lastFrom;
+      if (!from) {
+        const q = fromInput.value.trim();
+        if (!q) {
+          // try current location
+          if (navigator.geolocation) {
+            setLoading('Using current location as start…');
+            from = await new Promise((res, rej) => {
+              navigator.geolocation.getCurrentPosition(
+                (p) => res([p.coords.longitude, p.coords.latitude]),
+                rej, { enableHighAccuracy: true, timeout: 10000 });
+            });
+            lastFrom = from; placeFromMarker(from);
+          } else throw new Error('Enter a starting point.');
+        } else {
+          setLoading('Looking up start…');
+          const res = await geocodeSearch(q);
+          if (!res.length) throw new Error('Could not find start address.');
+          from = [parseFloat(res[0].lon), parseFloat(res[0].lat)];
+          lastFrom = from; placeFromMarker(from);
+        }
+      }
+
+      let to = lastTo;
+      if (!to) {
+        const q = toInput.value.trim();
+        if (!q) throw new Error('Enter a destination.');
+        setLoading('Looking up destination…');
+        const res = await geocodeSearch(q);
+        if (!res.length) throw new Error('Could not find destination.');
+        to = [parseFloat(res[0].lon), parseFloat(res[0].lat)];
+        lastTo = to; placeToMarker(to);
+      }
+
+      setLoading('Fetching route…');
+      const url = `https://router.project-osrm.org/route/v1/driving/${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson&steps=true`;
+      const r = await fetch(url);
+      const j = await r.json();
+      if (!j.routes || !j.routes.length) throw new Error('No route found between those points.');
+      const route = j.routes[0];
+
+      // Flatten steps
+      routeSteps = [];
+      for (const leg of route.legs) {
+        for (const step of leg.steps) {
+          routeSteps.push({
+            location: step.maneuver.location, // [lng, lat]
+            type: step.maneuver.type,
+            modifier: step.maneuver.modifier || '',
+            name: step.name || '',
+            distance: step.distance,
+            instruction: instructionFor(step),
+          });
+        }
+      }
+      beepedSet = new Set();
+
+      // Draw route line
+      if (routeLayer) routeLayer.remove();
+      const latlngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+      routeLayer = L.polyline(latlngs, { color: '#2563eb', weight: 6, opacity: 0.85 }).addTo(map);
+
+      // Draw turns
+      if (turnsLayer) turnsLayer.remove();
+      turnsLayer = L.layerGroup().addTo(map);
+      for (const s of routeSteps) {
+        if (!isTurn(s)) continue;
+        L.circleMarker([s.location[1], s.location[0]], {
+          radius: 5, color: '#2563eb', fillColor: '#fff', fillOpacity: 1, weight: 2,
+        }).bindTooltip(s.instruction).addTo(turnsLayer);
+      }
+
+      map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+
+      const km = (route.distance / 1000).toFixed(1);
+      const minutes = Math.round(route.duration / 60);
+      const turns = routeSteps.filter(isTurn).length;
+      sumDist.textContent = `${km} km`;
+      sumDur.textContent = minutes >= 60 ? `${Math.floor(minutes/60)}h ${minutes%60}m` : `${minutes} min`;
+      sumTurns.textContent = turns;
+      summary.hidden = false;
+
+      startBtn.disabled = false;
+      setStatus('Route ready. Hit "Start nav" to begin.', 'ok');
+    } catch (err) {
+      console.error(err);
+      setStatus(`⚠ ${err.message}`, 'err');
+    }
+  }
+
+  function isTurn(s) {
+    return /turn|roundabout|rotary|fork|merge|on ramp|off ramp|end of road/i.test(s.type)
+      || /left|right/i.test(s.modifier);
+  }
+
+  function instructionFor(step) {
+    const t = step.maneuver.type;
+    const m = step.maneuver.modifier || '';
+    const name = step.name || '';
+    const onName = name ? ` onto ${name}` : '';
+    const onName2 = name ? ` on ${name}` : '';
+    if (t === 'depart') return `Head ${m || 'out'}${onName2}`;
+    if (t === 'arrive') return `Arrive at destination`;
+    if (t === 'turn') return `Turn ${m}${onName}`;
+    if (t === 'roundabout' || t === 'rotary') return `Take the roundabout${onName}`;
+    if (t === 'fork') return `Keep ${m}${onName}`;
+    if (t === 'merge') return `Merge ${m}${onName}`;
+    if (t === 'on ramp') return `Take the on-ramp${m ? ' on the ' + m : ''}${onName}`;
+    if (t === 'off ramp') return `Take the exit${m ? ' on the ' + m : ''}${onName}`;
+    if (t === 'end of road') return `Turn ${m}${onName}`;
+    if (t === 'continue') return `Continue${onName2}`;
+    return `${t}${onName2}`;
+  }
+
+  // --- Beep (Web Audio, single short tone) ---
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function beep({ freq = 880, duration = 0.18, volume = 0.35, startAt = 0 } = {}) {
+    ensureAudio();
+    const start = audioCtx.currentTime + startAt;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.01);
+    gain.gain.linearRampToValueAtTime(0, start + duration);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+  }
+  function beepTriple(opts = {}) {
+    // 3 short beeps spaced 250 ms apart
+    beep({ ...opts, startAt: 0 });
+    beep({ ...opts, startAt: 0.25 });
+    beep({ ...opts, startAt: 0.50 });
+  }
+  testBeep.addEventListener('click', () => beepTriple());
+
+  // --- Voice (Web SpeechSynthesis, free) ---
+  function pickVoice() {
+    const voices = speechSynthesis.getVoices();
+    // Prefer an English voice, female if available
+    return voices.find(v => /en[-_]/i.test(v.lang) && /female|samantha|zira|google.*english/i.test(v.name))
+        || voices.find(v => /en[-_]/i.test(v.lang))
+        || voices[0];
+  }
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      speechSynthesis.cancel(); // drop any queued utterance so we never overlap
+      const u = new SpeechSynthesisUtterance(text);
+      const v = pickVoice();
+      if (v) u.voice = v;
+      u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
+      speechSynthesis.speak(u);
+    } catch (e) { console.warn('TTS failed', e); }
+  }
+  function dirWord(step) {
+    const m = (step.modifier || '').toLowerCase();
+    if (m.includes('uturn')) return 'make a U-turn';
+    if (m.includes('slight left')) return 'keep slightly left';
+    if (m.includes('slight right')) return 'keep slightly right';
+    if (m.includes('sharp left')) return 'turn sharp left';
+    if (m.includes('sharp right')) return 'turn sharp right';
+    if (m.includes('left')) return 'turn left';
+    if (m.includes('right')) return 'turn right';
+    return 'continue';
+  }
+  function speakTurn(step, distM) {
+    const d = Math.round(distM / 10) * 10; // round to nearest 10 m
+    const phrase = dirWord(step);
+    speak(`In ${d} meters, ${phrase}`);
+  }
+  // Some browsers populate voices async; warm it up.
+  if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = pickVoice;
+  testVoice.addEventListener('click', () => {
+    const d = parseFloat(triggerInput.value) || 200;
+    speak(`In ${d} meters, turn left`);
+  });
+
+  // --- Distance helper ---
+  function haversine(a, b) {
+    const R = 6371000, toRad = (d) => d * Math.PI / 180;
+    const dLat = toRad(b[1] - a[1]), dLng = toRad(b[0] - a[0]);
+    const lat1 = toRad(a[1]), lat2 = toRad(b[1]);
+    const x = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+
+  // --- Banner ---
+  function arrowFor(step) {
+    const m = (step.modifier || '').toLowerCase();
+    if (step.type === 'arrive') return '🏁';
+    if (m.includes('left')) return '↰';
+    if (m.includes('right')) return '↱';
+    if (m.includes('uturn')) return '⤺';
+    return '↑';
+  }
+  function showBanner(step, distM, alert) {
+    banner.hidden = false;
+    banner.classList.toggle('alert', !!alert);
+    banArr.textContent = arrowFor(step);
+    banText.textContent = step.instruction;
+    banDist.textContent = distM < 1000
+      ? `${Math.round(distM)} m away`
+      : `${(distM/1000).toFixed(1)} km away`;
+  }
+  function hideBanner() { banner.hidden = true; }
+
+  // --- Live tracking ---
+  function onPosition(pos) {
+    const here = [pos.coords.longitude, pos.coords.latitude];
+    lastUserFix = here; // keep search-bias in sync with movement
+    if (!userMarker) {
+      userMarker = L.circleMarker([here[1], here[0]], {
+        radius: 9, color: '#fff', fillColor: '#2563eb', fillOpacity: 1, weight: 3,
+      }).addTo(map);
+    } else {
+      userMarker.setLatLng([here[1], here[0]]);
+    }
+
+    if (!routeSteps.length) return;
+
+    let nextTurn = null, nextIdx = -1, nextDist = Infinity;
+    for (let i = 0; i < routeSteps.length; i++) {
+      if (beepedSet.has(i)) continue;
+      const s = routeSteps[i];
+      if (!isTurn(s)) continue;
+      const d = haversine(here, s.location);
+      if (d < nextDist) { nextDist = d; nextTurn = s; nextIdx = i; }
+    }
+    if (!nextTurn) { hideBanner(); return; }
+
+    const trigger = parseFloat(triggerInput.value) || 200;
+    showBanner(nextTurn, nextDist, nextDist <= trigger);
+    if (nextDist <= trigger) {
+      if (beepOn.checked) beepTriple({ freq: nextTurn.modifier.includes('left') ? 660 : 880 });
+      if (voiceOn.checked) speakTurn(nextTurn, nextDist);
+      beepedSet.add(nextIdx);
+    }
+
+    // Arrival announcement (once)
+    const arriveStep = routeSteps[routeSteps.length - 1];
+    if (arriveStep && arriveStep.type === 'arrive' && !beepedSet.has(-1)) {
+      const dArr = haversine(here, arriveStep.location);
+      if (dArr < 30) {
+        beepedSet.add(-1);
+        if (voiceOn.checked) speak('You have arrived at your destination');
+      }
+    }
+  }
+
+  function startNav() {
+    if (!routeSteps.length) return setStatus('Plan a route first.', 'err');
+    if (!navigator.geolocation) return setStatus('Geolocation not supported.', 'err');
+    ensureAudio();
+    watchId = navigator.geolocation.watchPosition(
+      onPosition,
+      (e) => setStatus(`Location error: ${e.message}`, 'err'),
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+    );
+    startBtn.hidden = true;
+    stopBtn.hidden = false;
+    setStatus('🟢 Navigating. One short beep before each turn.', 'ok');
+  }
+  function stopNav() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    hideBanner();
+    startBtn.hidden = false;
+    stopBtn.hidden = true;
+    setStatus('Navigation stopped.');
+  }
+
+  planBtn.addEventListener('click', planRoute);
+  startBtn.addEventListener('click', startNav);
+  stopBtn.addEventListener('click', stopNav);
+
+  recenterBtn.addEventListener('click', () => {
+    if (userMarker) map.setView(userMarker.getLatLng(), 16);
+    else if (routeLayer) map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+  });
+})();
+</script>
+</body>
+</html>
